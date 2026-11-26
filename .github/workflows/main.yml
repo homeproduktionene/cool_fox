@@ -1,0 +1,60 @@
+name: Build
+
+# Läuft bei jedem Push auf main, bei Pull Requests
+# und manuell über den Reiter "Actions" -> "Build" -> "Run workflow".
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      # Installiert die Rust-Version aus rust-toolchain.toml
+      - name: Rust installieren
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Normaler Release-Build (das, was Play-VIctory.cmd benutzt)
+      - name: Release bauen
+        run: cargo build --release --locked -p victory
+
+      # Diagnose-Build (mit Debug-Logs und Debug-Schaltern)
+      - name: Diag bauen
+        run: cargo build --locked --profile diag -p victory --features diagnostics
+
+      # Alles in einen Ordner packen, so dass Play-VIctory.cmd direkt funktioniert
+      # (die .cmd sucht "victory-3d-rtx-pareto-residency.exe" im selben Ordner)
+      - name: Paket zusammenstellen
+        shell: pwsh
+        run: |
+          $out = "dist/cool_fox-windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item target/release/victory.exe "$out/victory-3d-rtx-pareto-residency.exe"
+          Copy-Item target/diag/victory.exe    "$out/victory-diag.exe"
+          Copy-Item Play-VIctory.cmd, Play-VIctory-4GB.cmd, README.md, LICENSE, victory.example.toml $out
+          Copy-Item scripts $out -Recurse
+
+      - name: Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: cool_fox-windows-x64
+          path: dist/cool_fox-windows-x64
+          if-no-files-found: error
+          retention-days: 30
